@@ -4,6 +4,7 @@ import android.content.pm.PackageParser;
 import android.content.pm.PackageParser.Package;
 import android.os.Build;
 import android.util.DisplayMetrics;
+import android.util.Log;
 
 import java.io.File;
 
@@ -21,10 +22,10 @@ import static android.os.Build.VERSION_CODES.N;
 
 public class PackageParserCompat {
 
+    private static final String TAG = "PackageParserCompat";
     public static final int[] GIDS = new int[]{};
     private static final int API_LEVEL = Build.VERSION.SDK_INT;
     private static final int myUserId = 0;
-
 
     public static PackageParser createParser(File packageFile) {
         if (API_LEVEL >= M) {
@@ -38,6 +39,21 @@ public class PackageParserCompat {
     }
 
     public static Package parsePackage(PackageParser parser, File packageFile, int flags) throws Throwable {
+        if (shouldParseSplitDirectory(packageFile)) {
+            File parentDir = packageFile.getParentFile();
+            try {
+                Package splitPkg = parsePackageInternal(parser, parentDir, flags);
+                if (splitPkg != null) {
+                    return splitPkg;
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "Split directory parse failed for " + parentDir.getName() + ", falling back to base.apk", t);
+            }
+        }
+        return parsePackageInternal(parser, packageFile, flags);
+    }
+
+    private static Package parsePackageInternal(PackageParser parser, File packageFile, int flags) throws Throwable {
         if (API_LEVEL >= M) {
             return BRPackageParserMarshmallow.getWithException(parser).parsePackage(packageFile, flags);
         } else if (API_LEVEL >= LOLLIPOP_MR1) {
@@ -48,6 +64,40 @@ public class PackageParserCompat {
             return BRPackageParser.getWithException(parser).parsePackage(packageFile, null,
                     new DisplayMetrics(), flags);
         }
+    }
+
+    private static boolean shouldParseSplitDirectory(File inputFile) {
+        if (inputFile == null || inputFile.isDirectory() || !"base.apk".equals(inputFile.getName())) {
+            return false;
+        }
+        File parentDir = inputFile.getParentFile();
+        if (parentDir == null || !parentDir.isDirectory() || !parentDir.canRead()) {
+            return false;
+        }
+        String parentName = parentDir.getName();
+        // Skip GMS splits to avoid memory/ANR overhead.
+        if (parentName.startsWith("com.google.android.gms-")) {
+            return false;
+        }
+        return hasSiblingSplits(parentDir);
+    }
+
+    private static boolean hasSiblingSplits(File parentDir) {
+        File[] children = parentDir.listFiles();
+        if (children == null) {
+            return false;
+        }
+        for (File child : children) {
+            if (child.isFile()) {
+                String name = child.getName();
+                if (name.endsWith(".apk")
+                        && !"base.apk".equals(name)
+                        && (name.startsWith("split_") || name.startsWith("config."))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public static void collectCertificates(PackageParser parser, Package p, int flags) throws Throwable {
