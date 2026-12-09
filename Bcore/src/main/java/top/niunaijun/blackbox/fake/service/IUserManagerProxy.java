@@ -1,6 +1,7 @@
 package top.niunaijun.blackbox.fake.service;
 
 import android.content.Context;
+import android.os.Bundle;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -39,8 +40,37 @@ public class IUserManagerProxy extends BinderInvocationStub {
     public static class GetApplicationRestrictions extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            args[0] = BlackBoxCore.getHostPkg();
-            return method.invoke(who, args);
+            try {
+                if (args != null && args.length > 0) {
+                    Object pkg = args[0];
+                    if (pkg instanceof String && !BlackBoxCore.getHostPkg().equals(pkg)) {
+                        return new Bundle();
+                    }
+                    args[0] = BlackBoxCore.getHostPkg();
+                }
+                return method.invoke(who, args);
+            } catch (Throwable ignored) {
+                return new Bundle();
+            }
+        }
+    }
+
+    @ProxyMethod("getApplicationRestrictionsForUser")
+    public static class GetApplicationRestrictionsForUser extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            try {
+                if (args != null && args.length > 0) {
+                    Object pkg = args[0];
+                    if (pkg instanceof String && !BlackBoxCore.getHostPkg().equals(pkg)) {
+                        return new Bundle();
+                    }
+                    args[0] = BlackBoxCore.getHostPkg();
+                }
+                return method.invoke(who, args);
+            } catch (Throwable ignored) {
+                return new Bundle();
+            }
         }
     }
 
