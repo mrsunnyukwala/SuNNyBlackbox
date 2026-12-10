@@ -26,7 +26,7 @@ static PropFindFn orig_system_property_find = nullptr;
 static PropReadFn orig_system_property_read = nullptr;
 static PropReadCallbackFn orig_system_property_read_callback = nullptr;
 
-// Safe identity + SIM/Carrier properties ONLY.
+// Safe identity + SIM/Carrier + Samsung CSC/RIL properties ONLY.
 // Hardware/GPU/Board/SDK/ABI props (ro.hardware, ro.boot.hardware, ro.product.board,
 // ro.hardware.egl, ro.build.version.sdk) are strictly excluded so Exynos/MediaTek
 // devices (like Samsung M31) never crash.
@@ -68,7 +68,15 @@ static const char* const kAllowed[] = {
     "gsm.operator.iso-country",
     "gsm.sim.state",
     "gsm.network.type",
-    "gsm.operator.isroaming"
+    "gsm.operator.isroaming",
+    "ril.operator.numeric",
+    "ril.product_code",
+    "ro.csc.sales_code",
+    "ril.sales_code",
+    "persist.omc.sales_code",
+    "ro.csc.country_code",
+    "ro.csc.countryiso_code",
+    "ril.rfcal_date"
 };
 
 static constexpr int K_ALLOWED_COUNT =
@@ -109,7 +117,6 @@ static int fake_slot_index_from_ptr(const prop_info* pi) {
 }
 
 static bool is_guest_virtual_process(char* out_host_pkg, size_t pkg_cap) {
-    // Never hook isolated child processes (UID appId 99000..99999)
     unsigned int app_id = static_cast<unsigned int>(getuid()) % 100000U;
     if (app_id >= 99000U) {
         return false;
@@ -124,12 +131,10 @@ static bool is_guest_virtual_process(char* out_host_pkg, size_t pkg_cap) {
     if (n == 0) return false;
     cmdline[n] = '\0';
 
-    // Host MainActivity process has no ':' — NEVER hook host process.
     const char* colon = strchr(cmdline, ':');
     if (!colon) return false;
 
     const char* suffix = colon + 1;
-    // Never hook :black server or :isolated_child process.
     if (suffix[0] == '\0' ||
         strcmp(suffix, "black") == 0 ||
         strcmp(suffix, "isolated_child") == 0) {
@@ -326,6 +331,14 @@ static void my_system_property_read_callback(
     orig_system_property_read_callback(pi, wrapped_prop_callback, &wrapped);
 }
 
+static void* resolve_libc_symbol(void* handle, const char* name) {
+    void* sym = xdl_sym(handle, name, nullptr);
+    if (!sym) {
+        sym = xdl_dsym(handle, name, nullptr);
+    }
+    return sym;
+}
+
 static void install_property_hooks_for_guest() {
     void* handle = xdl_open("libc.so", XDL_DEFAULT);
     if (!handle) {
@@ -333,22 +346,22 @@ static void install_property_hooks_for_guest() {
         return;
     }
 
-    void* sym_get = xdl_dsym(handle, "__system_property_get", nullptr);
+    void* sym_get = resolve_libc_symbol(handle, "__system_property_get");
     if (sym_get) {
         DobbyHook(sym_get, (void*)my_system_property_get, (void**)&orig_system_property_get);
     }
 
-    void* sym_find = xdl_dsym(handle, "__system_property_find", nullptr);
+    void* sym_find = resolve_libc_symbol(handle, "__system_property_find");
     if (sym_find) {
         DobbyHook(sym_find, (void*)my_system_property_find, (void**)&orig_system_property_find);
     }
 
-    void* sym_read = xdl_dsym(handle, "__system_property_read", nullptr);
+    void* sym_read = resolve_libc_symbol(handle, "__system_property_read");
     if (sym_read) {
         DobbyHook(sym_read, (void*)my_system_property_read, (void**)&orig_system_property_read);
     }
 
-    void* sym_cb = xdl_dsym(handle, "__system_property_read_callback", nullptr);
+    void* sym_cb = resolve_libc_symbol(handle, "__system_property_read_callback");
     if (sym_cb) {
         DobbyHook(sym_cb, (void*)my_system_property_read_callback, (void**)&orig_system_property_read_callback);
     }
@@ -373,5 +386,5 @@ __attribute__((constructor)) void init_virtual_spoof() {
     );
 
     install_property_hooks_for_guest();
-    LOGD("Dynamic safe native spoof (device + SIM) armed for guest pid=%d", static_cast<int>(getpid()));
+    LOGD("Dynamic safe native spoof (device + SIM + CSC) armed for guest pid=%d", static_cast<int>(getpid()));
 }
