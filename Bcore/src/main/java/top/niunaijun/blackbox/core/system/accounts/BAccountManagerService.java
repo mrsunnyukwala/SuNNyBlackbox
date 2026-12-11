@@ -686,7 +686,7 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
 
     @Override
     public void addAccountAsUser(IAccountManagerResponse response, String accountType, String authTokenType, String[] requiredFeatures, boolean expectActivityLaunch, Bundle options, int userId) throws RemoteException {
-        
+        addAccount(response, accountType, authTokenType, requiredFeatures, expectActivityLaunch, options, userId);
     }
 
     @Override
@@ -1483,8 +1483,9 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
 
         
         protected boolean checkKeyIntent(int authUid, Intent intent) {
-            
-            
+            if (intent == null) {
+                return false;
+            }
             if (intent.getClipData() == null) {
                 intent.setClipData(ClipData.newPlainText(null, null));
             }
@@ -1495,11 +1496,13 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
             long bid = Binder.clearCallingIdentity();
             try {
                 ResolveInfo resolveInfo = mPms.resolveActivity(intent, 0, null, mAccounts.userId);
-                if (resolveInfo == null) {
-                    return false;
+                if (resolveInfo != null) {
+                    return true;
                 }
-                
-                return true;
+                if (mContext != null && intent.resolveActivity(mContext.getPackageManager()) != null) {
+                    return true;
+                }
+                return intent.getComponent() != null || !TextUtils.isEmpty(intent.getAction());
             } finally {
                 Binder.restoreCallingIdentity(bid);
             }
