@@ -11,6 +11,9 @@ import android.os.PersistableBundle;
 import android.util.Log;
 
 import java.lang.reflect.Field;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 
 import black.android.app.BRActivity;
 import black.android.app.BRActivityThread;
@@ -30,6 +33,8 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
     private static final String TAG = AppInstrumentation.class.getSimpleName();
 
     private static AppInstrumentation sAppInstrumentation;
+    private final Set<Application> mCreatedApplications =
+            Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
 
     public static AppInstrumentation get() {
         if (sAppInstrumentation == null) {
@@ -109,15 +114,29 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
         ActivityInfo info = BRActivity.get(activity).mActivityInfo();
         ContextCompat.fix(activity);
         ActivityCompat.fix(activity);
-        if (info.theme != 0) {
-            activity.getTheme().applyStyle(info.theme, true);
+        if (info != null) {
+            if (info.theme != 0) {
+                activity.getTheme().applyStyle(info.theme, true);
+            }
+            ActivityManagerCompat.setActivityOrientation(activity, info.screenOrientation);
         }
-        ActivityManagerCompat.setActivityOrientation(activity, info.screenOrientation);
     }
 
     @Override
     public Application newApplication(ClassLoader cl, String className, Context context) throws InstantiationException, IllegalAccessException, ClassNotFoundException {
         ContextCompat.fix(context);
+
+        // Guard against duplicate Application instantiation (prevents FeaturesComponent reset crash in Google apps)
+        Application existing = BActivityThread.getApplication();
+        if (existing != null) {
+            String existingPkg = existing.getPackageName();
+            String ctxPkg = context != null ? context.getPackageName() : null;
+            if ((ctxPkg != null && ctxPkg.equals(existingPkg)) ||
+                    (className != null && className.equals(existing.getClass().getName()))) {
+                Log.w(TAG, "Reusing existing Application instance for " + existingPkg + " (" + className + ")");
+                return existing;
+            }
+        }
 
         return super.newApplication(cl, className, context);
     }
@@ -137,9 +156,14 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
     @Override
     public void callApplicationOnCreate(Application app) {
         checkHCallback();
+        if (app != null && !mCreatedApplications.add(app)) {
+            Log.w(TAG, "Skipping duplicate Application.onCreate() for " + app.getPackageName());
+            return;
+        }
         super.callApplicationOnCreate(app);
     }
 
+    @Override
     public Activity newActivity(ClassLoader cl, String className, Intent intent) throws InstantiationException, IllegalAccessException, ClassNotFoundException {
         try {
             return super.newActivity(cl, className, intent);
