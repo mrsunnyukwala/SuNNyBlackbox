@@ -3,11 +3,11 @@ package top.niunaijun.blackbox.core;
 import android.content.pm.PackageManager;
 
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.entity.pm.InstallResult;
-
 
 public class GmsCore {
     private static final String TAG = "GmsCore";
@@ -24,7 +24,6 @@ public class GmsCore {
         GOOGLE_APP.add("com.google.android.wearable.app");
         GOOGLE_APP.add("com.google.android.wearable.app.cn");
 
-        
         GOOGLE_SERVICE.add(GMS_PKG);
         GOOGLE_SERVICE.add(GSF_PKG);
         GOOGLE_SERVICE.add("com.google.android.gsf.login");
@@ -49,6 +48,7 @@ public class GmsCore {
 
     private static InstallResult installPackages(Set<String> list, int userId) {
         BlackBoxCore blackBoxCore = BlackBoxCore.get();
+        InstallResult lastError = null;
         for (String packageName : list) {
             if (blackBoxCore.isInstalled(packageName, userId)) {
                 continue;
@@ -56,15 +56,17 @@ public class GmsCore {
             try {
                 BlackBoxCore.getContext().getPackageManager().getApplicationInfo(packageName, 0);
             } catch (PackageManager.NameNotFoundException e) {
-                
                 continue;
             }
             InstallResult installResult = blackBoxCore.installPackageAsUser(packageName, userId);
             if (!installResult.success) {
-                return installResult;
+                lastError = installResult;
             }
         }
-        return new InstallResult();
+        if (blackBoxCore.isInstalled(GMS_PKG, userId)) {
+            return new InstallResult();
+        }
+        return lastError != null ? lastError : new InstallResult().installError("GMS not installed");
     }
 
     private static void uninstallPackages(Set<String> list, int userId) {
@@ -75,17 +77,15 @@ public class GmsCore {
     }
 
     public static InstallResult installGApps(int userId) {
-        Set<String> googleApps = new HashSet<>();
-
+        Set<String> googleApps = new LinkedHashSet<>();
+        googleApps.add(GSF_PKG);
+        googleApps.add("com.google.android.gsf.login");
+        googleApps.add(GMS_PKG);
+        googleApps.add(VENDING_PKG);
         googleApps.addAll(GOOGLE_SERVICE);
         googleApps.addAll(GOOGLE_APP);
 
-        InstallResult installResult = installPackages(googleApps, userId);
-        if (!installResult.success) {
-            uninstallGApps(userId);
-            return installResult;
-        }
-        return installResult;
+        return installPackages(googleApps, userId);
     }
 
     public static void uninstallGApps(int userId) {
@@ -97,7 +97,6 @@ public class GmsCore {
         GOOGLE_SERVICE.remove(packageName);
         GOOGLE_APP.remove(packageName);
     }
-
 
     public static boolean isSupportGms() {
         try {
